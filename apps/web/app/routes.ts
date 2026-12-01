@@ -46,6 +46,7 @@ export default [
       id: "routes/portal-research",
     }),
     route("billing", "routes/portal-billing.tsx"),
+    route("store", "routes/portal-store.tsx"),
   ]),
   route(
     "portal/calls/:interviewId/recording",

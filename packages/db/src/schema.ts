@@ -1290,6 +1290,32 @@ export const merchantPortalSessions = pgTable(
   ],
 );
 
+/**
+ * The signing key Shopify uses for webhooks a merchant created in their own
+ * admin, entered by the merchant in the portal. Encrypted with Cloud KMS; the
+ * plaintext is never stored or shown again.
+ */
+export const merchantStoreWebhookKeys = pgTable(
+  "merchant_store_webhook_keys",
+  {
+    merchantId: uuid("merchant_id")
+      .primaryKey()
+      .references(() => merchants.id),
+    /** Lowercased .myshopify.com address the key signs deliveries for. */
+    shopDomain: text("shop_domain").notNull(),
+    encryptedKey: text("encrypted_key").notNull(),
+    keyVersion: text("key_version").notNull(),
+    savedBy: text("saved_by").notNull(),
+    savedAt: timestamp("saved_at", { withTimezone: true }).notNull(),
+    /** First delivery that verified with this key; null until one arrives. */
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("merchant_store_webhook_keys_shop_uidx").on(table.shopDomain),
+  ],
+);
+
 export const retentionPolicies = pgTable("retention_policies", {
   id: uuid("id").primaryKey(),
   merchantId: uuid("merchant_id")

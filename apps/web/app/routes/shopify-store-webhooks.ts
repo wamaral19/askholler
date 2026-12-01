@@ -11,36 +11,41 @@ import {
   storeEventId,
   verifyShopifyWebhookHmac,
 } from "../lib/shopify-store-webhooks.server";
+import { getStoreWebhookKeyStore } from "../lib/store-webhook-keys.server";
 
 const STORE_WEBHOOK_FALLBACK_API_VERSION = "2026-10";
 
 /**
  * Receives order webhooks a merchant created in their own Shopify admin, with
- * no app installed. Verified with that store's signing key from
- * SHOPIFY_STORE_WEBHOOK_KEYS; unknown stores and bad signatures get 401.
+ * no app installed. Verified with the signing key the merchant saved in the
+ * portal or, for stores set up before that, SHOPIFY_STORE_WEBHOOK_KEYS;
+ * unknown stores and bad signatures get 401.
  */
 export async function action({ request }: ActionFunctionArgs) {
   if (request.method !== "POST") return new Response(null, { status: 405 });
   const body = new Uint8Array(await request.arrayBuffer());
   const shopDomain =
     request.headers.get("x-shopify-shop-domain")?.trim().toLowerCase() ?? "";
-  const key = getStoreWebhookKeys().get(shopDomain);
+  const signature = request.headers.get("x-shopify-hmac-sha256");
+  const keyStore = getStoreWebhookKeyStore();
+  const saved = shopDomain ? await keyStore.keyFor(shopDomain) : undefined;
+  const configured = getStoreWebhookKeys().get(shopDomain);
+  const verifiedBySaved =
+    saved !== undefined && verifyShopifyWebhookHmac(body, signature, saved.key);
   if (
-    !key ||
-    !verifyShopifyWebhookHmac(
-      body,
-      request.headers.get("x-shopify-hmac-sha256"),
-      key,
-    )
+    !verifiedBySaved &&
+    !(configured && verifyShopifyWebhookHmac(body, signature, configured))
   ) {
     console.warn(
       JSON.stringify({
         event: "shopify.store_webhook_unauthorized",
-        knownShop: key !== undefined,
+        knownShop: saved !== undefined || configured !== undefined,
       }),
     );
     return new Response(null, { status: 401 });
   }
+  if (verifiedBySaved && !saved.verified)
+    await keyStore.markVerified(shopDomain);
 
   const topic = request.headers.get("x-shopify-topic");
   if (topic !== "orders/create" && topic !== "orders/updated")
