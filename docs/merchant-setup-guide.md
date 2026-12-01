@@ -35,7 +35,7 @@ Please don't click **Send test notification**. It sends a made-up sample order t
 Below your list of webhooks, Shopify shows a line like:
 
 > Your webhooks will be signe
-\d with **1a2b3c4d…**
+> \d with **1a2b3c4d…**
 
 Copy that whole key. It's how Holler knows the orders really came from your store. Treat it like a password and send it only through the secure link in Part 3.
 
