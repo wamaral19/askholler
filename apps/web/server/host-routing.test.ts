@@ -30,6 +30,7 @@ describe("createHostRouting", () => {
       "/for/apps",
       "/for/wellness-beauty/",
       "/how-it-works",
+      "/llms.txt",
       "/pricing",
       "/privacy",
       "/privacy/",

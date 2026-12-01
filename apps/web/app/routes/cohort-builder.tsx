@@ -23,18 +23,21 @@ export async function loader({ request, params }: Args) {
   return executeOperationsRequest(async () => {
     const context = await getTenantContext(request);
     const service = getOperationsService();
-    const [fields, scripts, products, initial] = await Promise.all([
-      service.listResearchFields(context),
-      service.listScripts(context),
-      service.listCatalogProducts(context),
-      params.momentId
-        ? service.getMomentConfiguration(context, params.momentId)
-        : undefined,
-    ]);
+    const [fields, scripts, products, sellingPlans, initial] =
+      await Promise.all([
+        service.listResearchFields(context),
+        service.listScripts(context),
+        service.listCatalogProducts(context),
+        service.listSellingPlans(context),
+        params.momentId
+          ? service.getMomentConfiguration(context, params.momentId)
+          : undefined,
+      ]);
     return {
       fields,
       scripts,
       products,
+      sellingPlans,
       initial,
       categories: categoryOptions,
       canManage: canManageMoments(context.roles),
@@ -73,7 +76,7 @@ export function meta() {
 }
 
 export default function CohortBuilderRoute() {
-  const { fields, scripts, products, initial, canManage } =
+  const { fields, scripts, products, sellingPlans, initial, canManage } =
     useLoaderData<typeof loader>();
   const saved = useActionData<typeof action>();
 
@@ -103,6 +106,7 @@ export default function CohortBuilderRoute() {
         products={products}
         saved={saved}
         scripts={scripts}
+        sellingPlans={sellingPlans}
       />
     </AppShell>
   );

@@ -12,6 +12,7 @@ const MARKETING_PATHS = new Set([
   "/contact",
   "/for",
   "/how-it-works",
+  "/llms.txt",
   "/pricing",
   "/privacy",
   "/robots.txt",

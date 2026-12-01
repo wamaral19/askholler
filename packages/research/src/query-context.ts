@@ -7,7 +7,8 @@ export type CohortQueryUnknownReason =
   | "order_status_unavailable"
   | "history_incomplete"
   | "first_order_unavailable"
-  | "catalog_enrichment_incomplete";
+  | "catalog_enrichment_incomplete"
+  | "selling_plans_unavailable";
 
 export type CohortQueryFact<T> =
   | {
@@ -55,6 +56,14 @@ export interface CohortQueryRepository {
     context: ResearchCohortQueryContext,
     size: string,
   ): Promise<CohortQueryFact<boolean>>;
+
+  /**
+   * Distinct selling plan GIDs on the current order's lines; empty when no
+   * line is on a plan. Unknown when the order's source didn't report plans.
+   */
+  currentOrderSellingPlans(
+    context: ResearchCohortQueryContext,
+  ): Promise<CohortQueryFact<readonly string[]>>;
 
   firstOrderContainsCurrentCategory(
     context: ResearchCohortQueryContext,

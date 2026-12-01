@@ -67,6 +67,8 @@ const webhookOrderSchema = z.object({
       sku: z.string().nullable().optional(),
       title: z.string(),
       variant_title: z.string().nullable().optional(),
+      /** Present from API 2026-10; null when the line isn't on a selling plan. */
+      selling_plan_id: z.number().int().nullable().optional(),
       quantity: z.number().int(),
       price: z.string(),
       total_discount: z.string().nullable().optional(),
@@ -229,6 +231,10 @@ export function mapShopifyOrderWebhook(
         sku: blankToNull(line.sku, 255),
         title: line.title.trim().slice(0, 500) || "Untitled item",
         variantTitle: blankToNull(line.variant_title, 255),
+        // Absent (older API versions) stays undefined: "not reported", not "none".
+        ...(line.selling_plan_id === undefined
+          ? {}
+          : { sellingPlanId: gid("SellingPlan", line.selling_plan_id) }),
         quantity: line.quantity,
         unitPrice: { amount: line.price, currency: order.currency },
         discount: { amount: lineDiscount(line), currency: order.currency },

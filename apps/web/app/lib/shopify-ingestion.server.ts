@@ -9,6 +9,7 @@ import {
   customerPrivate,
   customers,
   merchants,
+  merchantSellingPlans,
   orderLineItems,
   orders,
   outboxEvents,
@@ -246,6 +247,7 @@ export async function ingestShopifyOrder(
         financialStatus: order.financialStatus,
         fulfillmentStatus: order.fulfillmentStatus,
         observedAttribution: order.observedAttribution,
+        sellingPlansCaptured: sellingPlansCaptured(order),
       })
       .onConflictDoNothing({
         target: [orders.merchantId, orders.shopifyOrderId],
@@ -253,6 +255,7 @@ export async function ingestShopifyOrder(
 
     for (const line of order.lineItems)
       await upsertLineItem(tx, merchantId, orderId, line, now, false);
+    await recordSellingPlans(tx, merchantId, order, now);
     if (customer) await refreshCustomerTotals(tx, merchantId, customer.id, now);
     if (customer && contact)
       await storeContact(tx, merchantId, customer.id, contact, now);
@@ -379,6 +382,8 @@ export async function applyShopifyOrderUpdate(
         sourceUpdatedAt: updatedAt,
         financialStatus: order.financialStatus,
         fulfillmentStatus: order.fulfillmentStatus,
+        // An update can report plans an older create delivery didn't; never unlearn them.
+        ...(sellingPlansCaptured(order) ? { sellingPlansCaptured: true } : {}),
         updatedAt: now,
       })
       .where(
@@ -396,6 +401,7 @@ export async function applyShopifyOrderUpdate(
       );
     for (const line of order.lineItems)
       await upsertLineItem(tx, merchantId, existing.id, line, now, true);
+    await recordSellingPlans(tx, merchantId, order, now);
     return { outcome: "updated", merchantId };
   });
 }
@@ -413,6 +419,10 @@ async function upsertLineItem(
     : null;
   const mutable = {
     variantTitle: line.variantTitle,
+    // Only overwrite when this delivery reported plans.
+    ...(line.sellingPlanId === undefined
+      ? {}
+      : { sellingPlanId: line.sellingPlanId }),
     discountMinor: line.discount
       ? moneyToMinor(line.discount.amount, line.discount.currency)
       : 0,
@@ -445,6 +455,48 @@ async function upsertLineItem(
         set: { ...mutable, updatedAt: now },
       })
     : insert.onConflictDoNothing());
+}
+
+type IngressOrder = ShopifyOrderIngressV1["order"];
+
+/** Whether the delivery said, for every line, if it was on a selling plan. */
+function sellingPlansCaptured(order: IngressOrder): boolean {
+  return order.lineItems.every((line) => line.sellingPlanId !== undefined);
+}
+
+/** Distinct selling plan GIDs on the order's lines. */
+export function orderSellingPlanIds(order: IngressOrder): string[] {
+  return [
+    ...new Set(
+      order.lineItems.flatMap((line) =>
+        line.sellingPlanId ? [line.sellingPlanId] : [],
+      ),
+    ),
+  ];
+}
+
+/** Adds plans not seen before so staff can name them and studies can pick them. */
+async function recordSellingPlans(
+  tx: Transaction,
+  merchantId: string,
+  order: IngressOrder,
+  now: Date,
+): Promise<void> {
+  for (const planId of orderSellingPlanIds(order))
+    await tx
+      .insert(merchantSellingPlans)
+      .values({
+        id: stableUuid(`shopify-selling-plan:${merchantId}:${planId}`),
+        merchantId,
+        shopifySellingPlanId: planId,
+        firstSeenAt: now,
+      })
+      .onConflictDoNothing({
+        target: [
+          merchantSellingPlans.merchantId,
+          merchantSellingPlans.shopifySellingPlanId,
+        ],
+      });
 }
 
 async function ensureMerchant(

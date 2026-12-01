@@ -89,6 +89,30 @@ const lineValueConfigSchema = (key: "sku" | "size") =>
     })
     .strict() as z.ZodType<LineValueConfig>;
 
+const sellingPlanGidSchema = z
+  .string()
+  .regex(/^gid:\/\/shopify\/SellingPlan\/[1-9][0-9]*$/);
+
+/**
+ * `subscription: true` matches orders with a line on any selling plan, or on
+ * one of `sellingPlanIds` when given. `subscription: false` matches orders
+ * with no line on a selling plan.
+ */
+const orderSubscriptionConfigSchema = z
+  .object({
+    subscription: z.boolean(),
+    sellingPlanIds: z.array(sellingPlanGidSchema).max(50).default([]),
+  })
+  .strict()
+  .refine((config) => config.subscription || !config.sellingPlanIds.length, {
+    message: "sellingPlanIds only applies to subscription orders",
+    path: ["sellingPlanIds"],
+  });
+
+export type OrderSubscriptionConfig = z.infer<
+  typeof orderSubscriptionConfigSchema
+>;
+
 export type OrderSequenceConfig = z.infer<typeof orderSequenceConfigSchema>;
 export type CurrentCategoryConfig = z.infer<typeof currentCategoryConfigSchema>;
 type CountComparison = z.infer<typeof countComparisonSchema>;
@@ -284,6 +308,56 @@ class CurrentOrderLineValuePredicate implements CohortPredicate<LineValueConfig>
     return this.key === "order.contains_sku"
       ? `Current order contains SKU ${config.sku}`
       : `Current order contains size ${config.size}`;
+  }
+}
+
+class OrderSubscriptionPredicate implements CohortPredicate<OrderSubscriptionConfig> {
+  readonly key = "order.subscription";
+  readonly version = 1;
+  readonly configSchema = orderSubscriptionConfigSchema;
+
+  constructor(private readonly repository: CohortQueryRepository) {}
+
+  async evaluate(
+    context: QualificationContext,
+    config: OrderSubscriptionConfig,
+  ): Promise<PredicateEvaluation> {
+    const fact = await this.repository.currentOrderSellingPlans(
+      asResearchContext(context),
+    );
+    if (fact.state === "unknown")
+      return unknownEvaluation(fact, this.key, this.version);
+    const onPlan = config.sellingPlanIds.length
+      ? fact.value.some((id) => config.sellingPlanIds.includes(id))
+      : fact.value.length > 0;
+    const matched = config.subscription ? onPlan : !onPlan;
+    return {
+      outcome: matched ? "match" : "no_match",
+      reasonCode: `${this.key}.v${this.version}.${matched ? "matched" : "not_matched"}`,
+    };
+  }
+
+  compileQuery(
+    scope: PredicateQueryScope,
+    config: OrderSubscriptionConfig,
+  ): ParameterizedPredicateQuery {
+    const planFilter = config.sellingPlanIds.length
+      ? " AND oli.selling_plan_id = ANY($3)"
+      : "";
+    return {
+      text: `SELECT ${config.subscription ? "" : "NOT "}EXISTS (SELECT 1 FROM commerce_events ce JOIN order_line_items oli ON oli.merchant_id = ce.merchant_id AND oli.order_id = ce.order_id WHERE ce.merchant_id = $1 AND ce.id = $2 AND oli.selling_plan_id IS NOT NULL${planFilter}) AS matched`,
+      parameters: config.sellingPlanIds.length
+        ? [scope.merchantId, scope.commerceEventId, config.sellingPlanIds]
+        : [scope.merchantId, scope.commerceEventId],
+    };
+  }
+
+  describe(config: OrderSubscriptionConfig): string {
+    if (!config.subscription)
+      return "Current order has no subscription (selling plan) items";
+    return config.sellingPlanIds.length
+      ? `Current order has an item on selling plan ${config.sellingPlanIds.join(", ")}`
+      : "Current order has a subscription (selling plan) item";
   }
 }
 
@@ -524,5 +598,6 @@ export function createInitialCohortPredicateRegistry(
   registry.register(
     new CurrentOrderLineValuePredicate("order.contains_size", repository),
   );
+  registry.register(new OrderSubscriptionPredicate(repository));
   return registry;
 }

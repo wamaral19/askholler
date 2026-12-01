@@ -187,6 +187,14 @@ export const orders = pgTable(
     financialStatus: text("financial_status"),
     fulfillmentStatus: text("fulfillment_status"),
     observedAttribution: jsonb("observed_attribution").notNull(),
+    /**
+     * True once a delivery reported every line's selling plan (Shopify API
+     * 2026-10+). False for CSV imports and older deliveries, where "no plan"
+     * can't be told apart from "not reported".
+     */
+    sellingPlansCaptured: boolean("selling_plans_captured")
+      .notNull()
+      .default(false),
     ...timestamps,
   },
   (table) => [
@@ -227,6 +235,8 @@ export const orderLineItems = pgTable(
       .default(0),
     /** Units refunded so far; kept current by orders/updated. */
     refundedQuantity: integer("refunded_quantity").notNull().default(0),
+    /** Shopify SellingPlan GID when the line was bought on a subscription plan. */
+    sellingPlanId: text("selling_plan_id"),
     currency: text("currency").notNull(),
     ...timestamps,
   },
@@ -237,6 +247,30 @@ export const orderLineItems = pgTable(
       table.shopifyLineItemId,
     ),
     index("order_line_items_product_idx").on(table.merchantId, table.productId),
+  ],
+);
+
+/**
+ * Selling plans (subscribe-and-save and similar) seen on a merchant's orders.
+ * `shopifyName` is Shopify's own name, once Holler could look it up.
+ */
+export const merchantSellingPlans = pgTable(
+  "merchant_selling_plans",
+  {
+    id: uuid("id").primaryKey(),
+    merchantId: uuid("merchant_id")
+      .notNull()
+      .references(() => merchants.id),
+    shopifySellingPlanId: text("shopify_selling_plan_id").notNull(),
+    shopifyName: text("shopify_name"),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("merchant_selling_plans_shopify_uidx").on(
+      table.merchantId,
+      table.shopifySellingPlanId,
+    ),
   ],
 );
 

@@ -27,6 +27,7 @@ class FakeCohortRepository implements CohortQueryRepository {
   firstOrderOverride?: CohortQueryFact<boolean>;
   productOrderCounts = new Map<string, CohortQueryFact<number>>();
   categoryOrderCounts = new Map<string, CohortQueryFact<number>>();
+  sellingPlans: CohortQueryFact<readonly string[]> = known([]);
 
   async getCustomerOrderSequence(): Promise<CohortQueryFact<number>> {
     return this.sequence;
@@ -51,6 +52,12 @@ class FakeCohortRepository implements CohortQueryRepository {
     size: string,
   ): Promise<CohortQueryFact<boolean>> {
     return known(this.currentOrderSizes.has(size));
+  }
+
+  async currentOrderSellingPlans(): Promise<
+    CohortQueryFact<readonly string[]>
+  > {
+    return this.sellingPlans;
   }
 
   async firstOrderContainsCurrentCategory(
@@ -157,6 +164,56 @@ describe("CohortExpressionEvaluator", () => {
         context,
       ),
     ).resolves.toMatchObject({ outcome: "match", eligible: true });
+  });
+
+  it("segments subscription and one-time orders by selling plan", async () => {
+    const repository = new FakeCohortRepository();
+    const { evaluator } = setup(repository);
+    const monthly = "gid://shopify/SellingPlan/111";
+    const subscription = (sellingPlanIds: string[] = []): CohortExpression => ({
+      predicate: "order.subscription",
+      version: 1,
+      config: { subscription: true, sellingPlanIds },
+    });
+    const oneTime: CohortExpression = {
+      predicate: "order.subscription",
+      version: 1,
+      config: { subscription: false },
+    };
+
+    await expect(
+      evaluator.evaluate(subscription(), context),
+    ).resolves.toMatchObject({ outcome: "no_match" });
+    await expect(evaluator.evaluate(oneTime, context)).resolves.toMatchObject({
+      outcome: "match",
+    });
+
+    repository.sellingPlans = known([monthly]);
+    await expect(
+      evaluator.evaluate(subscription(), context),
+    ).resolves.toMatchObject({ outcome: "match" });
+    await expect(
+      evaluator.evaluate(subscription([monthly]), context),
+    ).resolves.toMatchObject({ outcome: "match" });
+    await expect(
+      evaluator.evaluate(
+        subscription(["gid://shopify/SellingPlan/222"]),
+        context,
+      ),
+    ).resolves.toMatchObject({ outcome: "no_match" });
+    await expect(evaluator.evaluate(oneTime, context)).resolves.toMatchObject({
+      outcome: "no_match",
+    });
+
+    // Orders whose source didn't report plans never count as one-time.
+    repository.sellingPlans = {
+      state: "unknown",
+      reason: "selling_plans_unavailable",
+    };
+    await expect(evaluator.evaluate(oneTime, context)).resolves.toMatchObject({
+      outcome: "unknown",
+      eligible: false,
+    });
   });
 
   it("matches the second-order transition into a current category", async () => {

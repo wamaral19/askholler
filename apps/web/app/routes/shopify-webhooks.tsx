@@ -13,6 +13,7 @@ import {
   shopifyMerchantId,
 } from "../lib/shopify-ingestion.server";
 import { processShopifyOrderDelivery } from "../lib/shopify-order-delivery.server";
+import { nameSellingPlansFromShopify } from "../lib/shopify-selling-plans.server";
 import { getShopifyApp } from "../shopify.server";
 
 export async function action({ request }: ActionFunctionArgs) {
@@ -99,6 +100,21 @@ export async function action({ request }: ActionFunctionArgs) {
       triggeredAt: context.triggeredAt ?? new Date().toISOString(),
       payload: context.payload,
     });
+
+  // Webhooks carry selling plan IDs only; names come from the Admin API.
+  const orderGid = (context.payload as { admin_graphql_api_id?: unknown })
+    ?.admin_graphql_api_id;
+  if (
+    (topic === "ORDERS_CREATE" || topic === "ORDERS_UPDATED") &&
+    context.admin &&
+    typeof orderGid === "string"
+  )
+    await nameSellingPlansFromShopify(
+      getDatabase(),
+      context.admin,
+      shop,
+      orderGid,
+    );
 
   return new Response(null, { status: 200 });
 }
