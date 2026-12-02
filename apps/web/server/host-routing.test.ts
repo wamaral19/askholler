@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MARKETING_PATHS as SITEMAP_PATHS } from "../app/lib/marketing-seo";
 import { createHostRouting } from "./host-routing.mjs";
 
 const resolve = createHostRouting({
@@ -20,6 +21,17 @@ describe("createHostRouting", () => {
     expect(resolve({ host: "withholler.com", path: "/", method: "GET" })).toBe(
       null,
     );
+  });
+
+  it("serves every sitemap page on the marketing host without redirecting", () => {
+    // A page listed in the sitemap but missing from the host allowlist gets a
+    // 308 to the app host, which Search Console reports as "Page with redirect".
+    for (const path of SITEMAP_PATHS) {
+      expect(
+        resolve({ host: "withholler.com", path, method: "GET" }),
+        path,
+      ).toBe(null);
+    }
   });
 
   it("serves public pages on the marketing host", () => {
