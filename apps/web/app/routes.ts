@@ -9,6 +9,7 @@ export default [
   index("routes/home.tsx"),
   route("robots.txt", "routes/robots.ts"),
   route("sitemap.xml", "routes/sitemap.ts"),
+  route("llms.txt", "routes/llms.ts"),
   route("ad-content", "routes/ad-content.tsx"),
   route("research", "routes/research.tsx"),
   route("use-cases", "routes/use-cases.tsx"),
@@ -45,6 +46,7 @@ export default [
       id: "routes/portal-research",
     }),
     route("billing", "routes/portal-billing.tsx"),
+    route("store", "routes/portal-store.tsx"),
   ]),
   route(
     "portal/calls/:interviewId/recording",

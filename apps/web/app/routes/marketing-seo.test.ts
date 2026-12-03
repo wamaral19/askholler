@@ -5,7 +5,8 @@ import {
   MARKETING_PATHS,
   MARKETING_STRUCTURED_DATA,
 } from "../lib/marketing-seo";
-import { loader as robotsLoader } from "./robots";
+import { AI_CRAWLERS, loader as robotsLoader } from "./robots";
+import { loader as llmsLoader } from "./llms";
 import { loader as sitemapLoader } from "./sitemap";
 
 describe("marketing discovery resources", () => {
@@ -18,7 +19,11 @@ describe("marketing discovery resources", () => {
     expect(response.headers.get("content-type")).toBe(
       "text/plain; charset=utf-8",
     );
-    expect(body).toContain("User-agent: OAI-SearchBot\nAllow: /");
+    for (const agent of AI_CRAWLERS) {
+      expect(body).toContain(`User-agent: ${agent}\n`);
+    }
+    expect(body).not.toContain("Disallow");
+    expect(body).toContain("User-agent: *\nAllow: /");
     expect(body).toContain("Sitemap: https://withholler.com/sitemap.xml");
   });
 
@@ -37,6 +42,7 @@ describe("marketing discovery resources", () => {
     expect(response.headers.get("content-type")).toBe(
       "application/xml; charset=utf-8",
     );
+    expect(MARKETING_PATHS).toContain("/sample-report");
     for (const path of MARKETING_PATHS) {
       expect(body).toContain(
         `<loc>${new URL(path, "https://withholler.com")}</loc>`,
@@ -46,6 +52,22 @@ describe("marketing discovery resources", () => {
       expect(body).toContain(
         `<loc>https://withholler.com/for/${industry.slug}</loc>`,
       );
+    }
+    expect(body).not.toContain("app.withholler.com");
+  });
+});
+
+describe("llms.txt", () => {
+  it("summarizes Holler and links every public page on the marketing origin", async () => {
+    const response = llmsLoader();
+    const body = await response.text();
+
+    expect(response.headers.get("content-type")).toBe(
+      "text/plain; charset=utf-8",
+    );
+    expect(body.startsWith("# Holler\n\n> ")).toBe(true);
+    for (const path of MARKETING_PATHS) {
+      expect(body).toContain(`](${new URL(path, "https://withholler.com")})`);
     }
     expect(body).not.toContain("app.withholler.com");
   });
@@ -73,6 +95,6 @@ describe("marketing metadata", () => {
     });
     expect(
       MARKETING_STRUCTURED_DATA["@graph"].map((item) => item["@type"]),
-    ).toEqual(["Organization", "WebSite", "Service"]);
+    ).toEqual(["Organization", "WebSite", "Service", "Service"]);
   });
 });

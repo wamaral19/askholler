@@ -360,6 +360,9 @@ function createSyntheticService(): OperationsApplicationService {
     async listScripts() {
       return [...scriptLibrary, hollerQuestionLibrary];
     },
+    async listSellingPlans() {
+      return [];
+    },
     async saveScript(context, input) {
       requireManager(context);
       const current = scriptLibrary.find(

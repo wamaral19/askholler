@@ -120,6 +120,20 @@
       "when": 1794257706843,
       "tag": "0016_merchant_portal_sign_in",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796144530721,
+      "tag": "0017_selling_plans",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796155694701,
+      "tag": "0018_store_webhook_keys",
+      "breakpoints": true
     }
   ]
 }

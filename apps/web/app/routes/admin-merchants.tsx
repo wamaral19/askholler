@@ -206,8 +206,9 @@ export default function AdminMerchantsRoute() {
           </p>
         ) : created ? (
           <p className="save-notice" role="status">
-            {created} is ready. Switch to it from the merchant menu, then add
-            its store webhooks and signing key.
+            {created} is ready. The merchant connects their store at Store
+            connection in the portal, where they add webhooks and paste the
+            signing key.
           </p>
         ) : null}
       </Form>

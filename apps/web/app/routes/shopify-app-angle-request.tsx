@@ -23,12 +23,13 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const { context } = await authenticateMerchantViewer(request);
   return executeOperationsRequest(async () => {
     const service = getOperationsService();
-    const [fields, scripts, products] = await Promise.all([
+    const [fields, scripts, products, sellingPlans] = await Promise.all([
       service.listResearchFields(context),
       service.listScripts(context),
       service.listCatalogProducts(context),
+      service.listSellingPlans(context),
     ]);
-    return { fields, scripts, products };
+    return { fields, scripts, products, sellingPlans };
   });
 }
 
@@ -82,7 +83,8 @@ export async function action({ request }: ActionFunctionArgs) {
 }
 
 export default function AngleRequest() {
-  const { fields, scripts, products } = useLoaderData<typeof loader>();
+  const { fields, scripts, products, sellingPlans } =
+    useLoaderData<typeof loader>();
   const saved = useActionData<typeof action>();
   return (
     <>
@@ -101,6 +103,7 @@ export default function AngleRequest() {
         products={products}
         saved={saved}
         scripts={scripts}
+        sellingPlans={sellingPlans}
       />
     </>
   );
