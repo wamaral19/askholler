@@ -87,6 +87,8 @@ export default [
   route("demo/report", "routes/demo-report.tsx"),
   route("calls/:interviewId/recording", "routes/call-recording.ts"),
   route("merchant", "routes/workforce-merchant.ts"),
+  route("o/:pixel", "routes/outreach-open-pixel.ts"),
+  route("api/outreach/open-tracking", "routes/outreach-open-tracking.ts"),
   route("api/twilio/token", "routes/twilio-token.ts"),
   route("api/twilio/recording", "routes/twilio-recording.ts"),
   route("api/twilio/voice", "routes/twilio-voice.ts"),

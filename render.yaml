@@ -75,6 +75,9 @@ services:
       # alerts; unset skips them. See apps/web/app/lib/ops-alerts.server.ts.
       - key: OPS_ALERT_WEBHOOK_URL
         sync: false
+      # Dedicated 32-byte hex key for the optional outreach tracking service.
+      - key: OUTREACH_TRACKING_KEY
+        sync: false
       - key: OIDC_AUDIENCE
         sync: false
       - key: GOOGLE_OAUTH_CLIENT_SECRET
