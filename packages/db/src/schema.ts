@@ -23,6 +23,14 @@ const timestamps = {
     .defaultNow(),
 };
 
+export const outreachOpenPixels = pgTable("outreach_open_pixels", {
+  id: uuid("id").primaryKey(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  lastFetchedAt: timestamp("last_fetched_at", { withTimezone: true }),
+});
+
 export const merchants = pgTable(
   "merchants",
   {
