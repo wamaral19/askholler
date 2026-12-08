@@ -23,6 +23,14 @@ const timestamps = {
     .defaultNow(),
 };
 
+export const outreachOpenPixels = pgTable("outreach_open_pixels", {
+  id: uuid("id").primaryKey(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  lastFetchedAt: timestamp("last_fetched_at", { withTimezone: true }),
+});
+
 export const merchants = pgTable(
   "merchants",
   {
@@ -187,6 +195,14 @@ export const orders = pgTable(
     financialStatus: text("financial_status"),
     fulfillmentStatus: text("fulfillment_status"),
     observedAttribution: jsonb("observed_attribution").notNull(),
+    /**
+     * True once a delivery reported every line's selling plan (Shopify API
+     * 2026-10+). False for CSV imports and older deliveries, where "no plan"
+     * can't be told apart from "not reported".
+     */
+    sellingPlansCaptured: boolean("selling_plans_captured")
+      .notNull()
+      .default(false),
     ...timestamps,
   },
   (table) => [
@@ -227,6 +243,8 @@ export const orderLineItems = pgTable(
       .default(0),
     /** Units refunded so far; kept current by orders/updated. */
     refundedQuantity: integer("refunded_quantity").notNull().default(0),
+    /** Shopify SellingPlan GID when the line was bought on a subscription plan. */
+    sellingPlanId: text("selling_plan_id"),
     currency: text("currency").notNull(),
     ...timestamps,
   },
@@ -237,6 +255,30 @@ export const orderLineItems = pgTable(
       table.shopifyLineItemId,
     ),
     index("order_line_items_product_idx").on(table.merchantId, table.productId),
+  ],
+);
+
+/**
+ * Selling plans (subscribe-and-save and similar) seen on a merchant's orders.
+ * `shopifyName` is Shopify's own name, once Holler could look it up.
+ */
+export const merchantSellingPlans = pgTable(
+  "merchant_selling_plans",
+  {
+    id: uuid("id").primaryKey(),
+    merchantId: uuid("merchant_id")
+      .notNull()
+      .references(() => merchants.id),
+    shopifySellingPlanId: text("shopify_selling_plan_id").notNull(),
+    shopifyName: text("shopify_name"),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("merchant_selling_plans_shopify_uidx").on(
+      table.merchantId,
+      table.shopifySellingPlanId,
+    ),
   ],
 );
 
@@ -1253,6 +1295,32 @@ export const merchantPortalSessions = pgTable(
   (table) => [
     uniqueIndex("merchant_portal_sessions_token_hash_uidx").on(table.tokenHash),
     index("merchant_portal_sessions_merchant_idx").on(table.merchantId),
+  ],
+);
+
+/**
+ * The signing key Shopify uses for webhooks a merchant created in their own
+ * admin, entered by the merchant in the portal. Encrypted with Cloud KMS; the
+ * plaintext is never stored or shown again.
+ */
+export const merchantStoreWebhookKeys = pgTable(
+  "merchant_store_webhook_keys",
+  {
+    merchantId: uuid("merchant_id")
+      .primaryKey()
+      .references(() => merchants.id),
+    /** Lowercased .myshopify.com address the key signs deliveries for. */
+    shopDomain: text("shop_domain").notNull(),
+    encryptedKey: text("encrypted_key").notNull(),
+    keyVersion: text("key_version").notNull(),
+    savedBy: text("saved_by").notNull(),
+    savedAt: timestamp("saved_at", { withTimezone: true }).notNull(),
+    /** First delivery that verified with this key; null until one arrives. */
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("merchant_store_webhook_keys_shop_uidx").on(table.shopDomain),
   ],
 );
 

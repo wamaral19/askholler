@@ -94,6 +94,26 @@ function describePredicate(
     return negated
       ? `this order does not include size ${config.size}`
       : `this order includes size ${config.size}`;
+  if (
+    predicate === "order.subscription" &&
+    typeof config.subscription === "boolean"
+  ) {
+    const plans = Array.isArray(config.sellingPlanIds)
+      ? config.sellingPlanIds.length
+      : 0;
+    if (plans) {
+      const which =
+        plans === 1
+          ? "the selected subscription plan"
+          : `one of ${plans} selected subscription plans`;
+      return negated
+        ? `this order has no item on ${which}`
+        : `this order includes an item on ${which}`;
+    }
+    return config.subscription !== negated
+      ? "this order is a subscription order"
+      : "this order is not a subscription order";
+  }
   if (predicate === "order.contains_current_category") {
     const label = category(config, labeler);
     if (label)

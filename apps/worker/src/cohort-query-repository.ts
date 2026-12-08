@@ -60,6 +60,31 @@ export class PostgresCohortQueryRepository implements CohortQueryRepository {
     return this.currentOrderContainsLineValue(context, "variant_title", size);
   }
 
+  async currentOrderSellingPlans(
+    context: ResearchCohortQueryContext,
+  ): Promise<CohortQueryFact<readonly string[]>> {
+    const result = await this.db.execute(sql`
+      select o.id as order_id, o.selling_plans_captured as captured,
+        coalesce(
+          array_agg(distinct oli.selling_plan_id)
+            filter (where oli.selling_plan_id is not null),
+          '{}'
+        ) as plan_ids
+      from commerce_events ce
+      join orders o on o.merchant_id = ce.merchant_id and o.id = ce.order_id
+      left join order_line_items oli
+        on oli.merchant_id = o.merchant_id and oli.order_id = o.id
+      where ce.merchant_id = ${context.merchantId}
+        and ce.id = ${context.commerceEventId}
+      group by o.id, o.selling_plans_captured
+    `);
+    const row = result.rows[0] as
+      { order_id: string; captured: boolean; plan_ids: string[] } | undefined;
+    if (!row) return unknown("order_unavailable");
+    if (!row.captured) return unknown("selling_plans_unavailable");
+    return { state: "known", value: row.plan_ids };
+  }
+
   async firstOrderContainsCurrentCategory(
     context: ResearchCohortQueryContext,
     category: CurrentCategoryReference,

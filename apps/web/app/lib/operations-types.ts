@@ -205,6 +205,16 @@ export interface CatalogProductOption {
   readonly title: string;
 }
 
+/** A selling plan (e.g. subscribe and save) seen on the merchant's orders. */
+export interface SellingPlanOption {
+  /** Shopify SellingPlan GID; what subscription rules store. */
+  readonly id: string;
+  /** Shopify's plan name, else "Plan <id>" until it's known. */
+  readonly name: string;
+  /** Orders Holler has seen with an item on this plan. */
+  readonly orderCount: number;
+}
+
 /** Statuses a published moment can move between; drafts launch via saveMoment. */
 export type MomentRunStatus = Exclude<MomentStatus, "draft">;
 
@@ -339,6 +349,10 @@ export interface OperationsApplicationService {
   listCatalogProducts(
     context: TenantContext,
   ): Promise<readonly CatalogProductOption[]>;
+  /** Selling plans seen on the active merchant's orders, most used first. */
+  listSellingPlans(
+    context: TenantContext,
+  ): Promise<readonly SellingPlanOption[]>;
   /** Newest version of each field, in the merchant's default order. */
   listResearchFields(
     context: TenantContext,

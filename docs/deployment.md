@@ -253,6 +253,34 @@ tunnel must not replace production URLs.
 
 ## Operating
 
+### Outreach open tracking
+
+Set `OUTREACH_TRACKING_KEY` on `holler-web` to a dedicated lowercase 64-character
+hex secret (`openssl rand -hex 32`). Give the outreach runner access to the same
+secret through its runtime environment. Keep it out of the dashboard, prompts,
+logs and email. The web deploy applies the database migration automatically.
+
+POST to `https://app.withholler.com/api/outreach/open-tracking` with
+`Authorization: Bearer <key>` and `Content-Type: application/json`:
+
+- `{"operation":"register","id":"<random uuid v4>"}` returns a signed GIF URL.
+  Persist the ID with the specific draft attempt before registering. Reuse it
+  if registration is retried. Add the URL to the authored HTML as
+  `<img src="…" width="1" height="1" alt="">`. Never reuse an ID across sends.
+- `{"operation":"status","ids":["<uuid v4>"]}` returns `pixels` with `id` and
+  `lastFetchedAt`, in batches of up to 100 IDs. A null time means no recorded
+  image fetch. Exclude missing IDs, untracked drafts and bounces from the
+  measured population. Count a fetch only after the associated send is
+  confirmed in Gmail and the stored fetch time is at or after that send.
+
+Report this as **Recorded image-load rate** among tracked, confirmed sends.
+Gmail previews, client proxies and privacy preloads can affect the metric.
+Follow-up eligibility continues to use replies and Wyatt's notes. The pixel
+store keeps a random ID and timestamps. It excludes pixels older than 90 days
+and purges expired rows on registration. Key rotation invalidates old pixel
+URLs. Before enabling on prospect mail, verify with a self-addressed draft sent
+manually through Gmail, then load images from the receiving account.
+
 - `holler-web` deploys from `main` only, and only after GitHub CI passes for
   the commit (`autoDeployTrigger: checksPass`). Ship by merging a PR to `main`.
 - Build: `npm ci --include=dev && npm run build --workspace=@holler/web`

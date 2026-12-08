@@ -8,6 +8,7 @@ import { momentStatusLabels } from "../lib/moment-status";
 import type {
   CatalogProductOption,
   LibraryResearchField,
+  SellingPlanOption,
   LibraryScript,
   MomentConfiguration,
 } from "../lib/operations-types";
@@ -60,6 +61,8 @@ export type AngleBuilderResult =
 interface AngleBuilderFormProps {
   readonly fields: readonly LibraryResearchField[];
   readonly products: readonly CatalogProductOption[];
+  /** Selling plans seen on the merchant's orders, for subscription rules. */
+  readonly sellingPlans?: readonly SellingPlanOption[];
   readonly scripts: readonly LibraryScript[];
   readonly saved: AngleBuilderResult | undefined;
   /**
@@ -80,7 +83,8 @@ type PredicateKey =
   | "order.contains_current_category"
   | "customer.first_order_contains_current_category"
   | "order.contains_sku"
-  | "order.contains_size";
+  | "order.contains_size"
+  | "order.subscription";
 
 type ConditionNode = {
   id: string;
@@ -91,6 +95,10 @@ type ConditionNode = {
   categoryKey: string;
   textValue: string;
   productTitles: string[];
+  /** order.subscription: true for subscription orders, false for one-time. */
+  subscription: boolean;
+  /** order.subscription: specific plans; empty means any plan. */
+  sellingPlanIds: string[];
 };
 
 type GroupNode = {
@@ -116,6 +124,8 @@ const initialRules: GroupNode = {
       categoryKey: "bottoms",
       textValue: "",
       productTitles: [],
+      subscription: true,
+      sellingPlanIds: [],
     },
     {
       id: "exclude-first",
@@ -131,6 +141,8 @@ const initialRules: GroupNode = {
           categoryKey: "bottoms",
           textValue: "",
           productTitles: [],
+          subscription: true,
+          sellingPlanIds: [],
         },
       ],
     },
@@ -143,6 +155,8 @@ const initialRules: GroupNode = {
       categoryKey: "bottoms",
       textValue: "",
       productTitles: [],
+      subscription: true,
+      sellingPlanIds: [],
     },
   ],
 };
@@ -156,6 +170,7 @@ const predicateLabels: Record<PredicateKey, string> = {
     "First order contains category",
   "order.contains_sku": "Current order contains SKU",
   "order.contains_size": "Current order contains size",
+  "order.subscription": "Current order subscription",
 };
 
 let localNodeSequence = 0;
@@ -210,7 +225,14 @@ function conditionToJson(node: ConditionNode) {
               ? { sku: node.textValue.trim() }
               : node.predicate === "order.contains_size"
                 ? { size: node.textValue.trim() }
-                : { namespace: "merchant", categoryKey: node.categoryKey },
+                : node.predicate === "order.subscription"
+                  ? {
+                      subscription: node.subscription,
+                      sellingPlanIds: node.subscription
+                        ? node.sellingPlanIds
+                        : [],
+                    }
+                  : { namespace: "merchant", categoryKey: node.categoryKey },
   };
 }
 
@@ -232,6 +254,8 @@ function newCondition(): ConditionNode {
     categoryKey: "bottoms",
     textValue: "",
     productTitles: [],
+    subscription: true,
+    sellingPlanIds: [],
   };
 }
 
@@ -323,6 +347,20 @@ function ruleFromJson(value: unknown): RuleNode | null {
     if (typeof config[key] !== "string") return null;
     return { ...condition, predicate, textValue: config[key] };
   }
+  if (predicate === "order.subscription") {
+    if (typeof config.subscription !== "boolean") return null;
+    const sellingPlanIds = Array.isArray(config.sellingPlanIds)
+      ? config.sellingPlanIds.filter(
+          (id): id is string => typeof id === "string",
+        )
+      : [];
+    return {
+      ...condition,
+      predicate,
+      subscription: config.subscription,
+      sellingPlanIds,
+    };
+  }
   if (typeof config.categoryKey !== "string") return null;
   return {
     ...condition,
@@ -350,8 +388,19 @@ export function describeCohortExpression(value: unknown): string | null {
   return description.charAt(0).toUpperCase() + description.slice(1);
 }
 
-function describeRule(node: RuleNode): string {
+function describeRule(
+  node: RuleNode,
+  planNames: ReadonlyMap<string, string> = new Map(),
+): string {
   if (node.kind === "condition") {
+    if (node.predicate === "order.subscription") {
+      if (!node.subscription) return "current order is not a subscription";
+      if (!node.sellingPlanIds.length) return "current order is a subscription";
+      const names = node.sellingPlanIds.map(
+        (id) => planNames.get(id) ?? "a selected plan",
+      );
+      return `current order has an item on ${names.join(" or ")}`;
+    }
     if (
       node.predicate === "customer.order_sequence" ||
       node.predicate === "customer.distinct_orders_with_product" ||
@@ -380,7 +429,9 @@ function describeRule(node: RuleNode): string {
       node.categoryKey;
     return `${predicateLabels[node.predicate].toLowerCase()} ${category}`;
   }
-  const descriptions = node.children.map(describeRule);
+  const descriptions = node.children.map((child) =>
+    describeRule(child, planNames),
+  );
   if (node.operator === "not") return `NOT (${descriptions[0] ?? "empty"})`;
   return `(${descriptions.join(node.operator === "all" ? " AND " : " OR ")})`;
 }
@@ -388,6 +439,7 @@ function describeRule(node: RuleNode): string {
 interface RuleEditorProps {
   readonly node: RuleNode;
   readonly products: readonly CatalogProductOption[];
+  readonly sellingPlans: readonly SellingPlanOption[];
   readonly root: boolean;
   readonly onChange: (
     id: string,
@@ -399,6 +451,7 @@ interface RuleEditorProps {
 function RuleEditor({
   node,
   products,
+  sellingPlans,
   root,
   onChange,
   onRemove,
@@ -553,6 +606,71 @@ function RuleEditor({
               />
             </label>
           </>
+        ) : node.predicate === "order.subscription" ? (
+          <>
+            <label>
+              <span>Subscription</span>
+              <select
+                aria-label="Subscription status"
+                onChange={(event) =>
+                  onChange(node.id, (current) => ({
+                    ...(current as ConditionNode),
+                    subscription: event.target.value === "yes",
+                  }))
+                }
+                value={node.subscription ? "yes" : "no"}
+              >
+                <option value="yes">Is a subscription</option>
+                <option value="no">Is not a subscription</option>
+              </select>
+            </label>
+            {node.subscription ? (
+              <div className="rule-product-picker">
+                <span>Selling plan</span>
+                <details className="rule-multiselect">
+                  <summary>
+                    {node.sellingPlanIds.length
+                      ? `${sellingPlans.find((plan) => plan.id === node.sellingPlanIds[0])?.name ?? "Selected plan"}${node.sellingPlanIds.length > 1 ? ` +${node.sellingPlanIds.length - 1}` : ""}`
+                      : "Any selling plan"}
+                  </summary>
+                  <div>
+                    {sellingPlans.map((plan) => (
+                      <label key={plan.id}>
+                        <input
+                          checked={node.sellingPlanIds.includes(plan.id)}
+                          onChange={(event) =>
+                            onChange(node.id, (current) => {
+                              const condition = current as ConditionNode;
+                              return {
+                                ...condition,
+                                sellingPlanIds: event.target.checked
+                                  ? [...condition.sellingPlanIds, plan.id]
+                                  : condition.sellingPlanIds.filter(
+                                      (id) => id !== plan.id,
+                                    ),
+                              };
+                            })
+                          }
+                          type="checkbox"
+                        />
+                        <span>
+                          {plan.name}
+                          {plan.orderCount
+                            ? ` · ${plan.orderCount} order${plan.orderCount === 1 ? "" : "s"}`
+                            : ""}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </details>
+                {!sellingPlans.length ? (
+                  <small>
+                    No selling plans seen on orders yet. Any plan will match.
+                  </small>
+                ) : null}
+              </div>
+            ) : null}
+          </>
         ) : isLineValue ? (
           <label>
             <span>
@@ -658,6 +776,7 @@ function RuleEditor({
             onRemove={onRemove}
             products={products}
             root={false}
+            sellingPlans={sellingPlans}
           />
         ))}
       </div>
@@ -725,6 +844,7 @@ const sourceLabels: Record<LibraryResearchField["source"], string> = {
 export function AngleBuilderForm({
   fields,
   products,
+  sellingPlans = [],
   scripts,
   saved,
   mode,
@@ -733,6 +853,10 @@ export function AngleBuilderForm({
 }: AngleBuilderFormProps) {
   const request = mode === "request";
   const readOnly = !canManage;
+  const planNames = useMemo(
+    () => new Map(sellingPlans.map((plan) => [plan.id, plan.name])),
+    [sellingPlans],
+  );
   const launched = initial !== undefined && initial.status !== "draft";
   const [activeStep, setActiveStep] = useState<1 | 2 | 3 | 4>(1);
   const [studyName, setStudyName] = useState(initial?.name ?? "");
@@ -1114,10 +1238,11 @@ export function AngleBuilderForm({
               onRemove={(id) => setRules((current) => removeNode(current, id))}
               products={products}
               root
+              sellingPlans={sellingPlans}
             />
             <div className="logic-summary">
               <span>Plain-language summary</span>
-              <strong>{describeRule(rules)}</strong>
+              <strong>{describeRule(rules, planNames)}</strong>
             </div>
             {request ? null : (
               <details className="json-preview">

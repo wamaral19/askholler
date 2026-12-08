@@ -65,6 +65,11 @@ class FakeCohortQueryRepository implements CohortQueryRepository {
   async currentOrderContainsSize(): Promise<CohortQueryFact<boolean>> {
     return { state: "known", value: false };
   }
+  async currentOrderSellingPlans(): Promise<
+    CohortQueryFact<readonly string[]>
+  > {
+    return { state: "known", value: [] };
+  }
   async firstOrderContainsCurrentCategory(
     _context: ResearchCohortQueryContext,
     category: CurrentCategoryReference,

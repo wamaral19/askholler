@@ -170,6 +170,12 @@ class CanonicalCohortRepository implements CohortQueryRepository {
     return { state: "known", value: false };
   }
 
+  async currentOrderSellingPlans(
+    context: ResearchCohortQueryContext,
+  ): Promise<CohortQueryFact<readonly string[]>> {
+    this.assertScope(context);
+    return { state: "known", value: [] };
+  }
   async firstOrderContainsCurrentCategory(
     context: ResearchCohortQueryContext,
     category: CurrentCategoryReference,

@@ -16,8 +16,8 @@ export function loader({ request }: LoaderFunctionArgs) {
 
 export function meta() {
   return marketingMeta(
-    "Holler | Living customer testimonials and customer research",
-    "Holler turns timely conversations with real customers into authentic ad content, actionable insights, and a searchable research library.",
+    "Holler | Customer conversations for consumer brands",
+    "Holler finds the customers behind a change in your numbers and calls them the moment they act. Get the why, an evidence-backed report, and real customer ad content.",
     "/",
   );
 }

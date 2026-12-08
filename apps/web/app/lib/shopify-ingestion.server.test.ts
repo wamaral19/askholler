@@ -23,7 +23,9 @@ import {
   PostgresOperationsApplicationService,
   PrefixedSyntheticPhoneDecryptor,
 } from "./postgres-operations-service.server";
+import { PostgresCohortQueryRepository } from "../../../worker/src/cohort-query-repository";
 import {
+  applyShopifyOrderUpdate,
   ingestShopifyOrder,
   recordShopifyInstall,
   shopifyMerchantId,
@@ -77,6 +79,9 @@ function orderWebhook(input: {
   createdAt: string;
   webhookId?: string;
   phone?: string | null;
+  /** Omit to mimic a pre-2026-10 payload with no selling_plan_id key. */
+  sellingPlanId?: number | null;
+  updatedAt?: string;
 }) {
   deliverySequence += 1;
   return mapShopifyOrderWebhook({
@@ -91,7 +96,7 @@ function orderWebhook(input: {
       admin_graphql_api_id: `gid://shopify/Order/${input.order}`,
       name: `#${input.order}`,
       created_at: input.createdAt,
-      updated_at: input.createdAt,
+      updated_at: input.updatedAt ?? input.createdAt,
       currency: "USD",
       total_price: "30.00",
       customer:
@@ -112,6 +117,9 @@ function orderWebhook(input: {
           title: "Travel kit",
           quantity: 2,
           price: "15.00",
+          ...("sellingPlanId" in input
+            ? { selling_plan_id: input.sellingPlanId }
+            : {}),
         },
       ],
     },
@@ -598,6 +606,89 @@ describe.skipIf(databaseUrl === undefined)(
           sql`select count(*) from audit_events where action = 'privacy.data_request_received'`,
         ),
       ).toBe(1);
+    });
+
+    it("captures selling plans for subscription segmentation", async () => {
+      const repository = new PostgresCohortQueryRepository(isolated.db);
+      const plansFor = async (commerceEventId: string) =>
+        repository.currentOrderSellingPlans({
+          merchantId,
+          commerceEventId,
+          occurredAt: new Date(),
+          correlationId: "selling-plan-test",
+        });
+      const ingest = async (webhook: ReturnType<typeof orderWebhook>) => {
+        const result = await ingestShopifyOrder(
+          isolated.db,
+          webhook,
+          "c".repeat(64),
+          new Date(),
+          cipher,
+        );
+        if (result.outcome !== "ingested") throw new Error(result.outcome);
+        return result.commerceEventId;
+      };
+      const plan = "gid://shopify/SellingPlan/555001";
+
+      const subscription = await ingest(
+        orderWebhook({
+          order: 7001,
+          customer: null,
+          createdAt: "2026-10-05T14:00:00.000Z",
+          sellingPlanId: 555001,
+        }),
+      );
+      expect(await plansFor(subscription)).toEqual({
+        state: "known",
+        value: [plan],
+      });
+
+      const oneTime = await ingest(
+        orderWebhook({
+          order: 7002,
+          customer: null,
+          createdAt: "2026-10-05T15:00:00.000Z",
+          sellingPlanId: null,
+        }),
+      );
+      expect(await plansFor(oneTime)).toEqual({ state: "known", value: [] });
+
+      // Without the key, "no plan" can't be told from "not reported".
+      const unreported = orderWebhook({
+        order: 7003,
+        customer: null,
+        createdAt: "2026-10-05T16:00:00.000Z",
+      });
+      const legacy = await ingest(unreported);
+      expect(await plansFor(legacy)).toEqual({
+        state: "unknown",
+        reason: "selling_plans_unavailable",
+      });
+      // A later update that reports plans settles it.
+      await applyShopifyOrderUpdate(
+        isolated.db,
+        orderWebhook({
+          order: 7003,
+          customer: null,
+          createdAt: "2026-10-05T16:00:00.000Z",
+          updatedAt: "2026-10-05T17:00:00.000Z",
+          sellingPlanId: 555001,
+        }),
+        "d".repeat(64),
+      );
+      expect(await plansFor(legacy)).toEqual({
+        state: "known",
+        value: [plan],
+      });
+
+      const service = new PostgresOperationsApplicationService(
+        isolated.db,
+        new PrefixedSyntheticPhoneDecryptor(),
+        () => installedAt,
+      );
+      expect(await service.listSellingPlans(context)).toEqual([
+        { id: plan, name: "Plan 555001", orderCount: 2 },
+      ]);
     });
 
     it("normalizes phones to E.164 and drops ambiguous values", () => {

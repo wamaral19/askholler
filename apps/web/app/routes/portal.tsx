@@ -24,6 +24,7 @@ const sections = [
   { to: "/portal/calls", label: "Raw research", end: false },
   { to: "/portal/research/new", label: "Request research", end: false },
   { to: "/portal/billing", label: "Pricing & billing", end: false },
+  { to: "/portal/store", label: "Store connection", end: false },
 ] as const;
 
 export default function MerchantPortalLayout() {

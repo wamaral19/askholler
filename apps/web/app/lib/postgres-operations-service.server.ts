@@ -12,6 +12,7 @@ import {
   interviews,
   merchantResearchFieldSettings,
   merchants,
+  merchantSellingPlans,
   orderLineItems,
   orders,
   outboxEvents,
@@ -80,8 +81,10 @@ import type {
   ResearchFieldInput,
   SaveMomentInput,
   SaveScriptInput,
+  SellingPlanOption,
   TenantContext,
 } from "./operations-types";
+import { sellingPlanDisplayName } from "./shopify-selling-plans.server";
 import { hollerQuestionLibrary } from "./holler-question-library";
 import {
   canManageMoments,
@@ -1179,6 +1182,32 @@ export class PostgresOperationsApplicationService implements OperationsApplicati
       .from(products)
       .where(eq(products.merchantId, context.merchantId))
       .orderBy(asc(products.title), asc(products.id));
+  }
+
+  async listSellingPlans(
+    context: TenantContext,
+  ): Promise<readonly SellingPlanOption[]> {
+    await this.requireMerchant(context, { allowMerchantViewer: true });
+    const rows = await this.db
+      .select({
+        shopifySellingPlanId: merchantSellingPlans.shopifySellingPlanId,
+        shopifyName: merchantSellingPlans.shopifyName,
+        orderCount: sql<number>`(
+          select count(distinct oli.order_id)::int from order_line_items oli
+          where oli.merchant_id = ${merchantSellingPlans.merchantId}
+            and oli.selling_plan_id = ${merchantSellingPlans.shopifySellingPlanId}
+        )`,
+      })
+      .from(merchantSellingPlans)
+      .where(eq(merchantSellingPlans.merchantId, context.merchantId))
+      .orderBy(asc(merchantSellingPlans.firstSeenAt));
+    return rows
+      .map((row) => ({
+        id: row.shopifySellingPlanId,
+        name: sellingPlanDisplayName(row),
+        orderCount: Number(row.orderCount),
+      }))
+      .sort((a, b) => b.orderCount - a.orderCount);
   }
 
   async listScripts(context: TenantContext): Promise<readonly LibraryScript[]> {

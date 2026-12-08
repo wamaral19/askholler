@@ -37,6 +37,11 @@ const shopifyLineItemIngressSchema = z
     sku: nullableTrimmedString(255),
     title: z.string().trim().min(1).max(500),
     variantTitle: nullableTrimmedString(255).default(null),
+    /**
+     * SellingPlan GID for subscription lines, null for one-time lines, and
+     * absent when the source didn't report selling plans at all.
+     */
+    sellingPlanId: shopifyGidSchema.nullable().optional(),
     quantity: z.number().int().positive(),
     unitPrice: shopifyMoneySchema,
     /** Total discount on the line across all units. */
